@@ -1994,7 +1994,8 @@ shared(use_avia_pattern, use_vlp32_pattern, use_minicf_pattern, is_360lidar,    
 
   // pointcloud
   point_in_sensor.points.clear();
-  pcl::transformPointCloud(local_map_filled, point_in_sensor, world2sensor);
+  if (!local_map_filled.empty()) // PCL divides by the width of the cloud
+    pcl::transformPointCloud(local_map_filled, point_in_sensor, world2sensor);
   point_in_sensor.width = point_in_sensor.points.size();
   point_in_sensor.height = 1;
   point_in_sensor.is_dense = true;

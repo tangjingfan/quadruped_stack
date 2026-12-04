@@ -40,7 +40,7 @@ public:
     odom_pub_ = create_publisher<nav_msgs::msg::Odometry>("body_pose", 100);
     cmd_sub_ = create_subscription<geometry_msgs::msg::TwistStamped>(
         "cmd_vel", 20, std::bind(&Go2KinematicSim::cmdCallback, this, std::placeholders::_1));
-    body_clearance_ = declare_parameter<double>("body_clearance", 0.3);
+    body_clearance_ = declare_parameter<double>("body_clearance", 0.4);
     max_step_ = declare_parameter<double>("max_step", 0.2);
     ground_ = z_ - body_clearance_;
     if (declare_parameter<bool>("follow_ground", true))

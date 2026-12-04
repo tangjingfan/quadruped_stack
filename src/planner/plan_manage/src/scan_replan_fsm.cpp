@@ -38,6 +38,7 @@ namespace scan_planner
     replan_thresh_ = load_parameter<double>(node_, "fsm.thresh_replan", -1.0);
     no_replan_thresh_ = load_parameter<double>(node_, "fsm.thresh_no_replan", -1.0);
     planning_horizon_ = load_parameter<double>(node_, "fsm.planning_horizon", -1.0);
+    reference_path_horizon_ = load_parameter<double>(node_, "fsm.reference_path_horizon", 3.0);
     emergency_time_ = load_parameter<double>(node_, "fsm.emergency_time", 1.0);
     enable_fail_safe_ = load_parameter<bool>(node_, "fsm.fail_safe", true);
     max_replan_fail_count_ = load_parameter<int>(node_, "fsm.max_replan_fail_count", 1000);
@@ -776,7 +777,9 @@ namespace scan_planner
       start_acc_.setZero();
     }
 
-    if (!planner_manager_->planGlobalTraj(
+    // a reference path must be followed, only a single target can be approached directly
+    if (navi_mode_ != NAVI_MODE::REFERENCE_PATH &&
+        !planner_manager_->planGlobalTraj(
             start_pt_,
             start_vel_,
             start_acc_,
@@ -974,6 +977,10 @@ namespace scan_planner
     double t_step = planning_horizon_ / 20 / planner_manager_->pp_.max_vel_;
     double dist_min = 9999, dist_min_t = 0.0;
     double target_t = planner_manager_->global_data_.global_duration_;
+    // A reference path can fold back, for example on stairs: also limit the length along the path
+    // after its closest point, otherwise the target ends up behind a wall or on another floor.
+    double length = 0.0;
+    Eigen::Vector3d last_pos = globalPosition(planner_manager_->global_data_.last_progress_time_);
     for (t = planner_manager_->global_data_.last_progress_time_; t < planner_manager_->global_data_.global_duration_; t += t_step)
     {
       Eigen::Vector3d pos_t = globalPosition(t);
@@ -989,12 +996,16 @@ namespace scan_planner
         planner_manager_->global_data_.last_progress_time_ = t;
         break;
       }
+      length += (pos_t - last_pos).norm();
+      last_pos = pos_t;
       if (dist < dist_min)
       {
         dist_min = dist;
         dist_min_t = t;
+        length = 0.0;
       }
-      if (dist >= planning_horizon_)
+      if (dist >= planning_horizon_ ||
+          (navi_mode_ == NAVI_MODE::REFERENCE_PATH && length >= reference_path_horizon_))
       {
         local_target_pt_ = pos_t;
         target_t = t;

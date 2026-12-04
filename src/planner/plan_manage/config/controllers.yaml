@@ -35,7 +35,7 @@ go2_kinematic_sim:
     max_vyaw: 1.0
     cmd_timeout: 0.3
     follow_ground: true  # keep the body at body_clearance above the map below it
-    body_clearance: 0.3
+    body_clearance: 0.4  # grid_map.body_height of the planner
     max_step: 0.2
     sim_rate: 100.0
     publish_tf: true

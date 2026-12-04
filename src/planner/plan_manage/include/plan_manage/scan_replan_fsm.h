@@ -56,7 +56,7 @@ namespace scan_planner
     double no_replan_thresh_, replan_thresh_;
     std::vector<Eigen::Vector3d> preset_waypoints_;
     int waypoint_num_;
-    double planning_horizon_;
+    double planning_horizon_, reference_path_horizon_;
     double emergency_time_;
     double rviz_goal_height_;
     Eigen::Vector2d last_waypoint_{Eigen::Vector2d::Constant(1e9)};
