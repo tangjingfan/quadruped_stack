@@ -12,7 +12,7 @@ class WaypointGenerator : public rclcpp::Node
 public:
   WaypointGenerator() : Node("waypoint_generator")
   {
-    frame_id_ = declare_parameter<std::string>("frame_id", "world");
+    frame_id_ = declare_parameter<std::string>("frame_id", "map");
     odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
         "body_pose", rclcpp::SensorDataQoS(),
         [this](nav_msgs::msg::Odometry::ConstSharedPtr message) { latest_odom_ = *message; have_odom_ = true; });

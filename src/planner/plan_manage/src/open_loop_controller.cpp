@@ -21,7 +21,7 @@ class OpenLoopController : public rclcpp::Node
 public:
   OpenLoopController() : Node("open_loop_controller")
   {
-    frame_id_ = declare_parameter<std::string>("frame_id", "world");
+    frame_id_ = declare_parameter<std::string>("frame_id", "map");
     child_frame_id_ = declare_parameter<std::string>("child_frame_id", "quadruped");
     const double publish_rate = declare_parameter<double>("publish_rate", 100.0);
     yaw_min_speed_ = declare_parameter<double>("yaw_min_speed", 0.05);
@@ -88,8 +88,9 @@ private:
     tf2::Quaternion quaternion;
     quaternion.setRPY(0.0, 0.0, yaw);
     odom.pose.pose.orientation = tf2::toMsg(quaternion);
-    odom.twist.twist.linear.x = vel.x();
-    odom.twist.twist.linear.y = vel.y();
+    // body frame, as defined by nav_msgs/Odometry
+    odom.twist.twist.linear.x = std::cos(yaw) * vel.x() + std::sin(yaw) * vel.y();
+    odom.twist.twist.linear.y = -std::sin(yaw) * vel.x() + std::cos(yaw) * vel.y();
     odom.twist.twist.linear.z = vel.z();
     odom.twist.twist.angular.z = yaw_rate;
     odom_pub_->publish(odom);

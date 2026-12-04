@@ -18,7 +18,7 @@ public:
   {
     const std::string file_name = declare_parameter<std::string>("file_name", "");
     if (file_name.empty()) throw std::runtime_error("file_name parameter must reference a PCD file");
-    frame_id_ = declare_parameter<std::string>("frame_id", "world");
+    frame_id_ = declare_parameter<std::string>("frame_id", "map");
     const double publish_rate = declare_parameter<double>("publish_rate", 0.2);
     const double downsample_resolution = declare_parameter<double>("downsample_res", 0.0);
     const double offset_x = declare_parameter<double>("map_offset_x", 0.0);

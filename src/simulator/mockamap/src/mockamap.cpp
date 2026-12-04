@@ -28,7 +28,7 @@ void optimizeMap(mocka::Maps::BasicInfo &info)
     info.cloud->points.erase(info.cloud->points.begin() + *iterator);
   info.cloud->width = static_cast<uint32_t>(info.cloud->size());
   pcl::toROSMsg(*info.cloud, *info.output);
-  info.output->header.frame_id = "world";
+  info.output->header.frame_id = "map";
 }
 }  // namespace
 
@@ -58,7 +58,7 @@ public:
     mocka::Maps map;
     map.setInfo(info);
     map.generate(type);
-    output_.header.frame_id = "world";
+    output_.header.frame_id = "map";
 
     publisher_ = create_publisher<sensor_msgs::msg::PointCloud2>(
         "mock_map", rclcpp::QoS(1).reliable().transient_local());

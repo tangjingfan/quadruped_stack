@@ -47,7 +47,7 @@ def _setup(context):
                     {
                         "use_sim_time": use_sim_time,
                         "file_name": pcd_map_file,
-                        "frame_id": "world",
+                        "frame_id": "map",
                         "publish_rate": 0.2,
                         "downsample_res": 0.1,
                     }
@@ -96,8 +96,8 @@ def _setup(context):
                 ],
                 remappings=[
                     ("global_map", "/map_generator/global_cloud"),
-                    ("body_pose", "/quad_0/body_pose"),
-                    ("cloud", "/quad_0/cloud"),
+                    ("body_pose", "/state_estimation"),
+                    ("cloud", "/registered_scan"),
                     ("sensor_cloud", "/quad_0/sensor_cloud"),
                     ("depth", "/quad_0/depth"),
                     ("dyn_cloud", "/quad_0/dyn_cloud"),
@@ -111,7 +111,7 @@ def _setup(context):
                 output="screen",
                 parameters=[simulator_yaml, {"use_sim_time": use_sim_time}],
                 remappings=[
-                    ("body_pose", "/quad_0/body_pose"),
+                    ("body_pose", "/state_estimation"),
                     ("pose", "/quad_0/pose"),
                     ("path", "/quad_0/path"),
                     ("velocity", "/quad_0/velocity"),

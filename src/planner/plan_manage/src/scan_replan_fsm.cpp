@@ -1,6 +1,7 @@
 
 #include <plan_manage/scan_replan_fsm.h>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace
@@ -45,7 +46,7 @@ namespace scan_planner
     self_double_cylinder_radius_ = load_parameter<double>(node_, "grid_map.double_cylinder_radius", 0.0);
     self_double_cylinder_offset_ = load_parameter<double>(node_, "grid_map.double_cylinder_offset", 0.0);
     body_height_ = load_parameter<double>(node_, "grid_map.body_height", 0.4);
-    self_inflation_frame_id_ = load_parameter<std::string>(node_, "grid_map.frame_id", "world");
+    self_inflation_frame_id_ = load_parameter<std::string>(node_, "grid_map.frame_id", "map");
 
     if (navi_mode_ == NAVI_MODE::PRESET_TARGET)
     {
@@ -84,9 +85,14 @@ namespace scan_planner
         "self_inflation", rclcpp::QoS(1).reliable().transient_local());
 
     if (navi_mode_ == NAVI_MODE::MANUAL_TARGET)
+    {
+      way_point_sub_ = node_->create_subscription<geometry_msgs::msg::PointStamped>(
+          "way_point", 5,
+          std::bind(&SCANReplanFSM::wayPointCallback, this, std::placeholders::_1));
       goal_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
           "move_base_simple/goal", 1,
           std::bind(&SCANReplanFSM::rvizGoalCallback, this, std::placeholders::_1));
+    }
     else if (navi_mode_ == NAVI_MODE::REFERENCE_PATH)
       path_sub_ = node_->create_subscription<nav_msgs::msg::Path>(
           "initial_path", 1, std::bind(&SCANReplanFSM::pathCallback, this, std::placeholders::_1));
@@ -135,6 +141,23 @@ namespace scan_planner
     path->header = msg->header;
     path->poses.push_back(*msg);
     waypointCallback(path);
+  }
+
+  void SCANReplanFSM::wayPointCallback(const geometry_msgs::msg::PointStamped::ConstSharedPtr &msg)
+  {
+    // Waypoints may be sent repeatedly, only react to new ones. Like in the ground stack,
+    // their height is ignored: the goal is at the current height of the body.
+    const Eigen::Vector2d waypoint(msg->point.x, msg->point.y);
+    if (!have_odom_ || !waypoint.allFinite() || (waypoint - last_waypoint_).norm() < 0.05)
+      return;
+    last_waypoint_ = waypoint;
+    rviz_goal_height_ = odom_pos_(2);
+
+    auto goal = std::make_shared<geometry_msgs::msg::PoseStamped>();
+    goal->header = msg->header;
+    goal->pose.position.x = waypoint.x();
+    goal->pose.position.y = waypoint.y();
+    rvizGoalCallback(goal);
   }
 
   void SCANReplanFSM::waypointCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg)
@@ -404,6 +427,16 @@ namespace scan_planner
     odom_orient_.y() = msg->pose.pose.orientation.y;
     odom_orient_.z() = msg->pose.pose.orientation.z;
 
+    // the twist of an odometry message is in the body frame, the planner works in the map frame
+    odom_vel_ = odom_orient_.normalized() * odom_vel_;
+
+    // a 2D target has no height of its own, it stays at the height of the body
+    if (navi_mode_ == NAVI_MODE::MANUAL_TARGET)
+    {
+      rviz_goal_height_ = odom_pos_(2);
+      end_pt_(2) = odom_pos_(2);
+    }
+
     have_odom_ = true;
     publishSelfInflationMarker();
     if (navi_mode_ == NAVI_MODE::PRESET_TARGET && !preset_started_)
@@ -456,7 +489,7 @@ namespace scan_planner
     const double height = std::max(1e-3, z_up + z_down);
 
     visualization_msgs::msg::Marker marker;
-    marker.header.frame_id = self_inflation_frame_id_.empty() ? "world" : self_inflation_frame_id_;
+    marker.header.frame_id = self_inflation_frame_id_.empty() ? "map" : self_inflation_frame_id_;
     marker.header.stamp = node_->now();
     marker.ns = "self_inflation";
     marker.type = visualization_msgs::msg::Marker::CYLINDER;
@@ -716,6 +749,7 @@ namespace scan_planner
       RCLCPP_WARN(node_->get_logger(),
                   "Replan failed %d times; emergency stop and wait for a new target", replan_fail_count_);
       replan_fail_count_ = 0;
+      last_waypoint_.setConstant(std::numeric_limits<double>::quiet_NaN()); // allow the same one again
       need_hover_stop_ = true;
       flag_escape_emergency_ = true;
       changeFSMExecState(EMERGENCY_STOP, "finishProcess");
@@ -928,6 +962,13 @@ namespace scan_planner
 
   void SCANReplanFSM::getLocalTarget()
   {
+    const auto globalPosition = [this](double time) {
+      Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(time);
+      if (navi_mode_ == NAVI_MODE::MANUAL_TARGET)
+        pt(2) = end_pt_(2); // the body may have changed its height since the trajectory was made
+      return pt;
+    };
+
     double t;
 
     double t_step = planning_horizon_ / 20 / planner_manager_->pp_.max_vel_;
@@ -935,7 +976,7 @@ namespace scan_planner
     double target_t = planner_manager_->global_data_.global_duration_;
     for (t = planner_manager_->global_data_.last_progress_time_; t < planner_manager_->global_data_.global_duration_; t += t_step)
     {
-      Eigen::Vector3d pos_t = planner_manager_->global_data_.getPosition(t);
+      Eigen::Vector3d pos_t = globalPosition(t);
       double dist = (pos_t - start_pt_).norm();
 
       if (t < planner_manager_->global_data_.last_progress_time_ + 1e-5 && dist > planning_horizon_)
@@ -981,7 +1022,7 @@ namespace scan_planner
         double t_forward = target_t + dt;
         if (t_forward <= planner_manager_->global_data_.global_duration_)
         {
-          Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(t_forward);
+          Eigen::Vector3d pt = globalPosition(t_forward);
           if (targetOccupancy(pt) == 0)
           {
             local_target_pt_ = pt;
@@ -994,7 +1035,7 @@ namespace scan_planner
         double t_backward = target_t - dt;
         if (t_backward >= std::max(0.0, dist_min_t))
         {
-          Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(t_backward);
+          Eigen::Vector3d pt = globalPosition(t_backward);
           if (targetOccupancy(pt) == 0)
           {
             local_target_pt_ = pt;

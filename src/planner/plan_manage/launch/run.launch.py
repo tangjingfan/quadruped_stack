@@ -36,27 +36,25 @@ def _setup(context):
             "navi_mode=2 requires keypoints_file to reference a ROS 2 parameter YAML"
         )
 
-    if is_real:
-        body_pose = "/LIO/odom_vehicle"
-        sensor_pose = "/LIO/odom_imu"
-        cloud = "/LIO/clouds_lidar"
-        depth = "/camera/aligned_depth_to_color/image_raw"
-        cloud_is_world = False
-        need_extrinsic = True
-        intrinsics = {
-            "grid_map.cx": 317.19183349609375,
-            "grid_map.cy": 256.4806823730469,
-            "grid_map.fx": 609.5884399414062,
-            "grid_map.fy": 609.22021484375,
-        }
-    else:
-        body_pose = "/quad_0/body_pose"
-        sensor_pose = "/quad_0/camera_pose" if sensor_type == "depth" else "/quad_0/lidar_pose"
-        cloud = "/quad_0/cloud"
-        depth = "/quad_0/depth"
-        cloud_is_world = True
-        need_extrinsic = False
-        intrinsics = {}
+    # Same interface as the ground stack, in simulation and on the robot:
+    #   in:  /state_estimation, /registered_scan (map frame), /way_point
+    #   out: /cmd_vel (geometry_msgs/TwistStamped)
+    body_pose = "/state_estimation"
+    cloud = "/registered_scan"
+    sensor_pose = body_pose
+    depth = "/quad_0/depth"
+    intrinsics = {}
+    if sensor_type == "depth":
+        sensor_pose = "/quad_0/camera_pose"
+        if is_real:
+            sensor_pose = "/LIO/odom_imu"
+            depth = "/camera/aligned_depth_to_color/image_raw"
+            intrinsics = {
+                "grid_map.cx": 317.19183349609375,
+                "grid_map.cy": 256.4806823730469,
+                "grid_map.fx": 609.5884399414062,
+                "grid_map.fy": 609.22021484375,
+            }
 
     common = {"use_sim_time": use_sim_time}
     planner_overrides = {
@@ -64,8 +62,8 @@ def _setup(context):
         **intrinsics,
         "fsm.navi_mode": navi_mode,
         "grid_map.sensor_type": sensor_type,
-        "grid_map.cloud_is_world": cloud_is_world,
-        "grid_map.need_extrinsic": need_extrinsic,
+        "grid_map.cloud_is_world": True,
+        "grid_map.need_extrinsic": is_real and sensor_type == "depth",
     }
     actions = [
         Node(
@@ -79,6 +77,7 @@ def _setup(context):
                 ("sensor_pose", sensor_pose),
                 ("cloud", cloud),
                 ("depth", depth),
+                ("way_point", "/way_point"),
                 ("move_base_simple/goal", "/move_base_simple/goal"),
                 ("initial_path", "/initial_path"),
             ],
@@ -126,7 +125,7 @@ def _setup(context):
                 parameters=[controllers_yaml, common],
                 remappings=[
                     ("body_pose", body_pose),
-                    ("cmd_vel", "/cmd_vel" if is_real else "/quad_0/cmd_vel"),
+                    ("cmd_vel", "/cmd_vel"),
                 ],
             )
         )
@@ -148,8 +147,9 @@ def _setup(context):
                         },
                     ],
                     remappings=[
-                        ("body_pose", "/quad_0/body_pose"),
-                        ("cmd_vel", "/quad_0/cmd_vel"),
+                        ("body_pose", body_pose),
+                        ("cmd_vel", "/cmd_vel"),
+                        ("global_map", "/map_generator/global_cloud"),
                     ],
                 )
             )

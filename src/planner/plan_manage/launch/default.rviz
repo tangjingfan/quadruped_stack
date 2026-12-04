@@ -315,7 +315,7 @@ Visualization Manager:
         Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Best Effort
-        Value: /quad_0/cloud
+        Value: /registered_scan
       Use Fixed Frame: true
       Use rainbow: true
       Value: true
@@ -486,7 +486,7 @@ Visualization Manager:
           Value: true
         trunk:
           Value: true
-        world:
+        map:
           Value: true
       Marker Scale: 1
       Name: TF
@@ -494,7 +494,7 @@ Visualization Manager:
       Show Axes: true
       Show Names: false
       Tree:
-        world:
+        map:
           base:
             trunk:
               FL_hip:
@@ -567,7 +567,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
-    Fixed Frame: world
+    Fixed Frame: map
     Frame Rate: 30
   Name: root
   Tools:
@@ -578,13 +578,8 @@ Visualization Manager:
     - Class: rviz_default_plugins/FocusCamera
     - Class: rviz_default_plugins/Measure
       Line color: 128; 128; 0
-    - Class: rviz_default_plugins/SetGoal
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /move_base_simple/goal
+    - Class: waypoint_rviz_plugin/WaypointTool
+      Topic: waypoint
     - Class: rviz_default_plugins/PublishPoint
       Single click: true
       Topic:

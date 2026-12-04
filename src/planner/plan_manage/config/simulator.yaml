@@ -63,7 +63,7 @@ pcl_render_node:
 odom_visualization:
   ros__parameters:
     use_sim_time: false
-    frame_id: world
+    frame_id: map
     child_frame_id: base
     publish_tf: true
     robot_scale: 1.0

@@ -5,7 +5,7 @@
 #include <vector>
 
 #include <Eigen/Eigen>
-#include <geometry_msgs/msg/twist.hpp>
+#include <geometry_msgs/msg/twist_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <scan_planner_msgs/msg/bspline.hpp>
@@ -37,7 +37,7 @@ public:
     odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
         "body_pose", rclcpp::SensorDataQoS(),
         std::bind(&ClosedLoopController::odomCallback, this, std::placeholders::_1));
-    cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("cmd_vel", 20);
+    cmd_vel_pub_ = create_publisher<geometry_msgs::msg::TwistStamped>("cmd_vel", 5);
     execution_frozen_pub_ = create_publisher<std_msgs::msg::Bool>("planning/go2_execution_frozen", 10);
     cmd_timer_ = create_wall_timer(std::chrono::milliseconds(10),
                                    std::bind(&ClosedLoopController::cmdCallback, this));
@@ -71,11 +71,20 @@ private:
         ? odom_yaw_ : std::atan2(direction.y(), direction.x());
   }
 
+  void publishCommand(const geometry_msgs::msg::Twist &twist)
+  {
+    geometry_msgs::msg::TwistStamped msg;
+    msg.header.stamp = now();
+    msg.header.frame_id = "vehicle";
+    msg.twist = twist;
+    cmd_vel_pub_->publish(msg);
+  }
+
   void publishStop(double yaw_rate = 0.0)
   {
     geometry_msgs::msg::Twist cmd;
     cmd.angular.z = std::clamp(yaw_rate, -max_vyaw_, max_vyaw_);
-    cmd_vel_pub_->publish(cmd);
+    publishCommand(cmd);
   }
 
   void publishExecutionFrozen(bool frozen)
@@ -157,10 +166,10 @@ private:
     command.angular.z = yaw_command;
     if (exec_time_ >= traj_duration_ && pos_error.norm() < finish_dist_)
       command = geometry_msgs::msg::Twist();
-    cmd_vel_pub_->publish(command);
+    publishCommand(command);
   }
 
-  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub_;
+  rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr cmd_vel_pub_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr execution_frozen_pub_;
   rclcpp::Subscription<scan_planner_msgs::msg::Bspline>::SharedPtr bspline_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;

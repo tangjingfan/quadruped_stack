@@ -57,7 +57,7 @@ void GridMap::initMap(rclcpp::Node *node)
   load_parameter(node_, "grid_map.vis_height", mp_.vis_height_, 0.3);
   load_parameter(node_, "grid_map.show_occ_time", mp_.show_occ_time_, false);
 
-  load_parameter(node_, "grid_map.frame_id", mp_.frame_id_, string("world"));
+  load_parameter(node_, "grid_map.frame_id", mp_.frame_id_, string("map"));
   load_parameter(node_, "grid_map.sliding_map_frame_id", mp_.sliding_map_frame_id_, string("sliding_map"));
   load_parameter(node_, "grid_map.ground_height", mp_.ground_height_, 0.0);
 

@@ -9,6 +9,7 @@
 #include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/range.hpp>
+#include <tf2/LinearMath/Quaternion.h>
 #include <tf2_ros/transform_broadcaster.h>
 #include <visualization_msgs/msg/marker.hpp>
 
@@ -17,7 +18,7 @@ class OdomVisualization : public rclcpp::Node
 public:
   OdomVisualization() : Node("odom_visualization")
   {
-    frame_id_ = declare_parameter<std::string>("frame_id", "world");
+    frame_id_ = declare_parameter<std::string>("frame_id", "map");
     child_frame_id_ = declare_parameter<std::string>("child_frame_id", "base");
     mesh_resource_ = declare_parameter<std::string>(
         "mesh_resource", "package://odom_visualization/meshes/hummingbird.mesh");
@@ -68,9 +69,13 @@ private:
     velocity.color.a = 1.0;
     geometry_msgs::msg::Point start = pose.pose.position;
     geometry_msgs::msg::Point end = start;
-    end.x += message->twist.twist.linear.x;
-    end.y += message->twist.twist.linear.y;
-    end.z += message->twist.twist.linear.z;
+    const auto &q = message->pose.pose.orientation;
+    const auto &v = message->twist.twist.linear;
+    const tf2::Vector3 direction =
+        tf2::quatRotate(tf2::Quaternion(q.x, q.y, q.z, q.w), tf2::Vector3(v.x, v.y, v.z));
+    end.x += direction.x();
+    end.y += direction.y();
+    end.z += direction.z();
     velocity.points = {start, end};
     velocity_pub_->publish(velocity);
 

@@ -199,7 +199,7 @@ nav_msgs::msg::Odometry makeSensorPoseMsg(const nav_msgs::msg::Odometry &body_od
 
   nav_msgs::msg::Odometry sensor_odom;
   sensor_odom.header = body_odom.header;
-  sensor_odom.header.frame_id = "world";
+  sensor_odom.header.frame_id = "map";
   sensor_odom.child_frame_id = child_frame_id;
   sensor_odom.pose.pose.position.x = sensor_pose(0, 3);
   sensor_odom.pose.pose.position.y = sensor_pose(1, 3);
@@ -699,7 +699,7 @@ void dynobjGenerate()
 
     pcl::toROSMsg(dynobj_points_vis, dynobj_points_pcd);
     dynobj_points_pcd.header = odom_.header;
-    dynobj_points_pcd.header.frame_id = "world";
+    dynobj_points_pcd.header.frame_id = "map";
     pub_dyncloud->publish(dynobj_points_pcd);
 
     kdtree_dyn.setInputCloud(dynobj_points_vis.makeShared());
@@ -781,7 +781,7 @@ void multiOdometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr msg, in
   // publish uav point cloud
   sensor_msgs::msg::PointCloud2 otheruav_points_vis_pcd;
   pcl::toROSMsg(otheruav_points_vis, otheruav_points_vis_pcd);
-  otheruav_points_vis_pcd.header.frame_id = "world";
+  otheruav_points_vis_pcd.header.frame_id = "map";
   otheruav_points_vis_pcd.header.stamp = ros_node->now();
   pub_uavcloud->publish(otheruav_points_vis_pcd);
 }
@@ -1782,7 +1782,8 @@ shared(culling_kdindex,                                                         
 #pragma omp parallel /*default(none)*/                                                             \
 shared(use_avia_pattern, use_vlp32_pattern, use_minicf_pattern, is_360lidar,                       \
            polar_matrix, pattern_matrix, min_raylength, vertical_fov, local_map_filled, free_flag, \
-           sensing_horizon, rotmyaw, polarindextype_matrix, polarpointintensity_matrix)
+           sensing_horizon, rotmyaw, polarindextype_matrix, polarpointintensity_matrix,            \
+           polarindex_matrix, cloud_all_map, origin_mapptcount)
   {
 #endif
     pcl::PointCloud<PointType> temp_cloud;
@@ -1814,6 +1815,15 @@ shared(use_avia_pattern, use_vlp32_pattern, use_minicf_pattern, is_360lidar,    
           add_pcl_pt.x = addeuc_pt(0);
           add_pcl_pt.y = addeuc_pt(1);
           add_pcl_pt.z = addeuc_pt(2);
+          // This ray has the range of a neighboring point, not of its own intersection with a
+          // surface. Return that point itself, the range alone would put it off the surface.
+          if (polarindextype_matrix(i, j) == 1 && polarindex_matrix(i, j) < origin_mapptcount)
+          {
+            const auto &map_pt = cloud_all_map.points[polarindex_matrix(i, j)];
+            add_pcl_pt.x = map_pt.x;
+            add_pcl_pt.y = map_pt.y;
+            add_pcl_pt.z = map_pt.z;
+          }
           // add_pcl_pt.intensity = polarindextype_matrix(i, j) * 20;
 
           add_pcl_pt.intensity = polarpointintensity_matrix(i, j);
@@ -1953,7 +1963,7 @@ shared(use_avia_pattern, use_vlp32_pattern, use_minicf_pattern, is_360lidar,    
 
   pcl::toROSMsg(local_map_filled, local_map_pcd);
   local_map_pcd.header = odom_.header;
-  local_map_pcd.header.frame_id = "world";
+  local_map_pcd.header.frame_id = "map";
   pub_cloud->publish(local_map_pcd);
 
   // transform
@@ -1961,7 +1971,7 @@ shared(use_avia_pattern, use_vlp32_pattern, use_minicf_pattern, is_360lidar,    
   geometry_msgs::msg::TransformStamped transform;
   rclcpp::Time time_stamp_(odom_.header.stamp);
   transform.header.stamp = time_stamp_;
-  transform.header.frame_id = "world";
+  transform.header.frame_id = "map";
   transform.child_frame_id = sensor_frame_id_;
 
   transform.transform.translation.x = pos.x();
@@ -2144,7 +2154,7 @@ int main(int argc, char **argv)
   else
   {
     pub_intercloud = ros_node->create_publisher<sensor_msgs::msg::PointCloud2>("sensor_cloud", rclcpp::SensorDataQoS());
-    pub_cloud = ros_node->create_publisher<sensor_msgs::msg::PointCloud2>("cloud", rclcpp::SensorDataQoS());
+    pub_cloud = ros_node->create_publisher<sensor_msgs::msg::PointCloud2>("cloud", rclcpp::QoS(5));
     lidar_pose_pub_ = ros_node->create_publisher<nav_msgs::msg::Odometry>(quadTopic("lidar_pose"), rclcpp::SensorDataQoS());
   }
   comp_time_pub = ros_node->create_publisher<geometry_msgs::msg::PoseStamped>("simulator_compute_time", 10);

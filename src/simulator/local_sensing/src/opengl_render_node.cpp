@@ -164,7 +164,7 @@ nav_msgs::msg::Odometry makeSensorPoseMsg(const nav_msgs::msg::Odometry &body_od
 
   nav_msgs::msg::Odometry sensor_odom;
   sensor_odom.header = body_odom.header;
-  sensor_odom.header.frame_id = "world";
+  sensor_odom.header.frame_id = "map";
   sensor_odom.child_frame_id = child_frame_id;
   sensor_odom.pose.pose.position.x = sensor_pose(0, 3);
   sensor_odom.pose.pose.position.y = sensor_pose(1, 3);
@@ -234,7 +234,7 @@ void publishLidarPose(const nav_msgs::msg::Odometry &body_odom, const rclcpp::Ti
   nav_msgs::msg::Odometry lidar_pose;
   lidar_pose.header = body_odom.header;
   lidar_pose.header.stamp = stamp;
-  lidar_pose.header.frame_id = "world";
+  lidar_pose.header.frame_id = "map";
   lidar_pose.child_frame_id = "lidar";
   lidar_pose.pose.pose.position.x = pos.x();
   lidar_pose.pose.pose.position.y = pos.y();
@@ -552,7 +552,7 @@ void dynobjGenerate() {
     // sensor_msgs::PointCloud2 dynobj_points_pcd;
     // pcl::toROSMsg(dynobj_points_vis, dynobj_points_pcd);
     // dynobj_points_pcd.header = odom_.header;
-    // dynobj_points_pcd.header.frame_id = "world";
+    // dynobj_points_pcd.header.frame_id = "map";
     // pub_dyncloud.publish(dynobj_points_pcd);
 
     kdtree_dyn.setInputCloud(dynobj_points_vis.makeShared());
@@ -655,7 +655,7 @@ void rcvOdometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr message) 
   // publish collision points
   sensor_msgs::msg::PointCloud2 collision_points_vis_pcd;
   pcl::toROSMsg(collision_points, collision_points_vis_pcd);
-  collision_points_vis_pcd.header.frame_id = "world";
+  collision_points_vis_pcd.header.frame_id = "map";
   collision_points_vis_pcd.header.stamp = ros_node->now();
   pub_collisioncloud->publish(collision_points_vis_pcd);
 
@@ -737,7 +737,7 @@ void multiOdometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr msg, in
   // publish uav point cloud
   // sensor_msgs::PointCloud2 otheruav_points_vis_pcd;
   // pcl::toROSMsg(otheruav_points_vis, otheruav_points_vis_pcd);
-  // otheruav_points_vis_pcd.header.frame_id = "world";
+  // otheruav_points_vis_pcd.header.frame_id = "map";
   // otheruav_points_vis_pcd.header.stamp = ros::Time::now();
   // pub_uavcloud.publish(otheruav_points_vis_pcd);
 }
@@ -851,7 +851,7 @@ void renderSensedPoints() {
   // trans and publish the dynamic point cloud
   sensor_msgs::msg::PointCloud2 dynamic_input_points_pcd;
   pcl::toROSMsg(dynamic_input_points, dynamic_input_points_pcd);
-  dynamic_input_points_pcd.header.frame_id = "world";
+  dynamic_input_points_pcd.header.frame_id = "map";
   dynamic_input_points_pcd.header.stamp = ros_node->now();
   pub_dyncloud->publish(dynamic_input_points_pcd);
 
@@ -898,14 +898,14 @@ void renderSensedPoints() {
   pcl::toROSMsg(local_map_vis, local_map_pcd);
   local_map_pcd.header = odom_.header;
   local_map_pcd.header.stamp = time_stamp_;
-  local_map_pcd.header.frame_id = "world";
+  local_map_pcd.header.frame_id = "map";
   pub_cloud->publish(local_map_pcd);
 
   // transform
   std::string sensor_frame_id_ = "sensor";
   geometry_msgs::msg::TransformStamped transform;
   transform.header.stamp = time_stamp_;
-  transform.header.frame_id = "world";
+  transform.header.frame_id = "map";
   transform.child_frame_id = sensor_frame_id_;
 
   transform.transform.translation.x = pos.x();
@@ -1187,7 +1187,7 @@ int main(int argc, char **argv) {
     pinhole_depth_pub_ = ros_node->create_publisher<sensor_msgs::msg::Image>("depth", rclcpp::SensorDataQoS());
   } else {
     pub_intercloud = ros_node->create_publisher<sensor_msgs::msg::PointCloud2>("sensor_cloud", rclcpp::SensorDataQoS());
-    pub_cloud = ros_node->create_publisher<sensor_msgs::msg::PointCloud2>("cloud", rclcpp::SensorDataQoS());
+    pub_cloud = ros_node->create_publisher<sensor_msgs::msg::PointCloud2>("cloud", rclcpp::QoS(5));
     lidar_pose_pub_ = ros_node->create_publisher<nav_msgs::msg::Odometry>(quadTopic("lidar_pose"), rclcpp::SensorDataQoS());
   }
   pub_uavcloud = ros_node->create_publisher<sensor_msgs::msg::PointCloud2>("uav_cloud", rclcpp::SensorDataQoS());
