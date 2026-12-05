@@ -33,7 +33,7 @@
     sensing_horizon: 40.0
     sensing_rate: 10.0
     estimation_rate: 10.0
-    polar_resolution: 0.2
+    polar_resolution: 0.4
     yaw_fov: 360.0
     vertical_fov: 90.0
     min_raylength: 1.0

@@ -120,6 +120,7 @@ int plane_interline = 1;
 // multi uav variables
 int drone_id = 0;
 double lidar_pitch;
+double ring_min_elevation, ring_max_elevation;  // degrees, of the rings of the 64-ring pattern
 vector<Eigen::Vector3d> other_uav_pos;
 vector<double> other_uav_rcv_time;
 vector<vector<PointType>> otheruav_points, otheruav_points_inrender;
@@ -1246,11 +1247,11 @@ void renderSensedPoints()
   }
   if (use_os64_pattern == 1)
   {
-    int step = round((90.0) / 64 / polar_resolution);
-    int bottom_pattern = -ceil(45.0 / polar_resolution);
+    // 64 rings, evenly from the lowest to the highest elevation, in the frame of the lidar
     for (int i = 0; i < 64; i++)
     {
-      int y = bottom_pattern + i * step + round(0.5 * polar_height);
+      const double elevation = ring_min_elevation + i * (ring_max_elevation - ring_min_elevation) / 63.0;
+      int y = round(elevation / polar_resolution) + round(0.5 * polar_height);
 
       for (int j = 0; j < polar_width; j++)
       {
@@ -1795,7 +1796,7 @@ shared(use_avia_pattern, use_vlp32_pattern, use_minicf_pattern, is_360lidar,    
     {
       for (int j = 0; j < polar_height; j++)
       {
-        if (use_avia_pattern == 1 || use_vlp32_pattern || use_minicf_pattern)
+        if (use_avia_pattern == 1 || use_vlp32_pattern || use_minicf_pattern || use_os64_pattern || use_os128_pattern)
         {
           if (pattern_matrix(i, j) == 0 || pattern_matrix(i, j) == 1)
           {
@@ -2081,6 +2082,8 @@ int main(int argc, char **argv)
   drone_num = ros_node->declare_parameter<int>("uav_num", 1);
   drone_id = ros_node->declare_parameter<int>("drone_id", 0);
   lidar_pitch = ros_node->declare_parameter<double>("lidar_pitch", 45.0);
+  ring_min_elevation = ros_node->declare_parameter<double>("ring_min_elevation", -45.0);
+  ring_max_elevation = ros_node->declare_parameter<double>("ring_max_elevation", 45.0);
   other_uav_pos.resize(drone_num);
   other_uav_rcv_time.resize(drone_num);
   otheruav_points.resize(drone_num);
