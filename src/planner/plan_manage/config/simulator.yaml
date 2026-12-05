@@ -36,7 +36,7 @@
     polar_resolution: 0.4
     yaw_fov: 360.0
     vertical_fov: 90.0
-    min_raylength: 1.0
+    min_raylength: 0.2
     downsample_res: 0.1
     lidar_pitch: 0.0
     is_360lidar: 1
