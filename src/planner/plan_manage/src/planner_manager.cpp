@@ -187,6 +187,12 @@ namespace scan_planner
           }
         }
         t -= ts;
+        if (segment_point.empty()) // The previous trajectory is over
+        {
+          flag_force_polynomial = true;
+          flag_regenerate = true;
+          continue;
+        }
 
         double poly_time = (local_data_.position_traj_.evaluateDeBoorT(t) - local_target_pt).norm() / pp_.max_vel_ * 2;
         if (poly_time > ts)
@@ -210,6 +216,13 @@ namespace scan_planner
               return false;
             }
           }
+        }
+
+        if (!(pseudo_arc_length.back() > 0.1)) // Too short to sample, such as after an emergency stop
+        {
+          flag_force_polynomial = true;
+          flag_regenerate = true;
+          continue;
         }
 
         double sample_length = 0;
@@ -294,7 +307,16 @@ namespace scan_planner
         pos = UniformBspline(optimal_control_points, 3, ts);
     }
 
-    if (!flag_step_2_success || !checkDynamicFeasibility(pos))
+    // The same curve, but slower, if it is still too fast
+    bool feasible = flag_step_2_success && checkDynamicFeasibility(pos);
+    for (int i = 0; flag_step_2_success && !feasible && i < 4; ++i)
+    {
+      ts *= 1.15;
+      pos = UniformBspline(pos.getControlPoint(), 3, ts);
+      feasible = checkDynamicFeasibility(pos);
+    }
+
+    if (!feasible)
     {
       printf("\033[34mThis refined trajectory is unsafe or dynamically infeasible. Skip publishing it.\n\033[0m");
       continuous_failures_count_++;

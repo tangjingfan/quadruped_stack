@@ -23,29 +23,22 @@ def _setup(context):
     use_sim_time = _as_bool(LaunchConfiguration("use_sim_time").perform(context))
     sensor_type = LaunchConfiguration("sensor_type").perform(context)
     controller_mode = LaunchConfiguration("controller_mode").perform(context)
-    keypoints_file = LaunchConfiguration("keypoints_file").perform(context)
-    navi_mode = int(LaunchConfiguration("navi_mode").perform(context))
     if sensor_type not in ("lidar", "depth"):
         raise RuntimeError("sensor_type must be 'lidar' or 'depth'")
     if controller_mode not in ("open_loop", "closed_loop"):
         raise RuntimeError("controller_mode must be 'open_loop' or 'closed_loop'")
-    if navi_mode not in (1, 2, 3):
-        raise RuntimeError("navi_mode must be 1, 2, or 3")
-    if navi_mode == 2 and (not keypoints_file or not os.path.isfile(keypoints_file)):
-        raise RuntimeError(
-            "navi_mode=2 requires keypoints_file to reference a ROS 2 parameter YAML"
-        )
 
-    # Same interface as the ground stack, in simulation and on the robot:
-    #   in:  /state_estimation, /registered_scan (map frame), /way_point
-    #   out: /cmd_vel (geometry_msgs/TwistStamped)
-    body_pose = "/state_estimation"
-    cloud = "/registered_scan"
+    # Same interface as the ground stack, in simulation and on the robot. The names are relative,
+    # so that the stack can be started in a namespace:
+    #   in:  state_estimation, registered_scan (map frame), way_point
+    #   out: cmd_vel (geometry_msgs/TwistStamped)
+    body_pose = "state_estimation"
+    cloud = "registered_scan"
     sensor_pose = body_pose
-    depth = "/quad_0/depth"
+    depth = "quad_0/depth"
     intrinsics = {}
     if sensor_type == "depth":
-        sensor_pose = "/quad_0/camera_pose"
+        sensor_pose = "quad_0/camera_pose"
         if is_real:
             sensor_pose = "/LIO/odom_imu"
             depth = "/camera/aligned_depth_to_color/image_raw"
@@ -60,7 +53,6 @@ def _setup(context):
     planner_overrides = {
         **common,
         **intrinsics,
-        "fsm.navi_mode": navi_mode,
         "grid_map.sensor_type": sensor_type,
         "grid_map.cloud_is_world": True,
         "grid_map.need_extrinsic": is_real and sensor_type == "depth",
@@ -71,15 +63,12 @@ def _setup(context):
             executable="scan_planner_node",
             name="scan_planner_node",
             output="screen",
-            parameters=[planner_yaml] + ([keypoints_file] if keypoints_file else []) + [planner_overrides],
+            parameters=[planner_yaml, planner_overrides],
             remappings=[
                 ("body_pose", body_pose),
                 ("sensor_pose", sensor_pose),
                 ("cloud", cloud),
                 ("depth", depth),
-                ("way_point", "/way_point"),
-                ("move_base_simple/goal", "/move_base_simple/goal"),
-                ("initial_path", "/initial_path"),
             ],
         )
     ]
@@ -110,7 +99,6 @@ def _setup(context):
                 output="screen",
                 parameters=[controllers_yaml, common],
                 remappings=[
-                    ("planning/bspline", "/planning/bspline"),
                     ("body_pose", body_pose),
                 ],
             )
@@ -125,7 +113,6 @@ def _setup(context):
                 parameters=[controllers_yaml, common],
                 remappings=[
                     ("body_pose", body_pose),
-                    ("cmd_vel", "/cmd_vel"),
                 ],
             )
         )
@@ -148,8 +135,7 @@ def _setup(context):
                     ],
                     remappings=[
                         ("body_pose", body_pose),
-                        ("cmd_vel", "/cmd_vel"),
-                        ("global_map", "/map_generator/global_cloud"),
+                        ("global_map", LaunchConfiguration("global_map")),
                     ],
                 )
             )
@@ -177,6 +163,7 @@ def _setup(context):
                             "use_gpu",
                             "use_pcd_map",
                             "pcd_map_file",
+                            "global_map",
                             "map_size_x",
                             "map_size_y",
                             "map_size_z",
@@ -193,13 +180,13 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument("is_real_world", default_value="false"),
-            DeclareLaunchArgument("navi_mode", default_value="1"),
             DeclareLaunchArgument("sensor_type", default_value="lidar"),
             DeclareLaunchArgument("controller_mode", default_value="closed_loop"),
-            DeclareLaunchArgument("keypoints_file", default_value=""),
             DeclareLaunchArgument("use_gpu", default_value="false"),
             DeclareLaunchArgument("use_pcd_map", default_value="false"),
             DeclareLaunchArgument("pcd_map_file", default_value=""),
+            # topic of the simulated world; another topic than the default must come from elsewhere
+            DeclareLaunchArgument("global_map", default_value="map_generator/global_cloud"),
             DeclareLaunchArgument("map_size_x", default_value="40.0"),
             DeclareLaunchArgument("map_size_y", default_value="40.0"),
             DeclareLaunchArgument("map_size_z", default_value="5.0"),

@@ -33,9 +33,12 @@ def _setup(context):
 
     scan_share = get_package_share_directory("scan_planner")
     simulator_yaml = os.path.join(scan_share, "config", "simulator.yaml")
+    global_map = LaunchConfiguration("global_map").perform(context)
     nodes = []
 
-    if use_pcd_map:
+    if global_map != "map_generator/global_cloud":
+        pass  # the map is already published
+    elif use_pcd_map:
         nodes.append(
             Node(
                 package="map_generator",
@@ -70,7 +73,7 @@ def _setup(context):
                         "z_length": int(map_z),
                     },
                 ],
-                remappings=[("mock_map", "/map_generator/global_cloud")],
+                remappings=[("mock_map", global_map)],
             )
         )
 
@@ -95,13 +98,13 @@ def _setup(context):
                     },
                 ],
                 remappings=[
-                    ("global_map", "/map_generator/global_cloud"),
-                    ("body_pose", "/state_estimation"),
-                    ("cloud", "/registered_scan"),
-                    ("sensor_cloud", "/quad_0/sensor_cloud"),
-                    ("depth", "/quad_0/depth"),
-                    ("dyn_cloud", "/quad_0/dyn_cloud"),
-                    ("uav_cloud", "/quad_0/uav_cloud"),
+                    ("global_map", global_map),
+                    ("body_pose", "state_estimation"),
+                    ("cloud", "registered_scan"),
+                    ("sensor_cloud", "quad_0/sensor_cloud"),
+                    ("depth", "quad_0/depth"),
+                    ("dyn_cloud", "quad_0/dyn_cloud"),
+                    ("uav_cloud", "quad_0/uav_cloud"),
                 ],
             ),
             Node(
@@ -111,13 +114,13 @@ def _setup(context):
                 output="screen",
                 parameters=[simulator_yaml, {"use_sim_time": use_sim_time}],
                 remappings=[
-                    ("body_pose", "/state_estimation"),
-                    ("pose", "/quad_0/pose"),
-                    ("path", "/quad_0/path"),
-                    ("velocity", "/quad_0/velocity"),
-                    ("trajectory", "/quad_0/trajectory"),
-                    ("robot", "/quad_0/robot"),
-                    ("height", "/quad_0/height"),
+                    ("body_pose", "state_estimation"),
+                    ("pose", "quad_0/pose"),
+                    ("path", "quad_0/path"),
+                    ("velocity", "quad_0/velocity"),
+                    ("trajectory", "quad_0/trajectory"),
+                    ("robot", "quad_0/robot"),
+                    ("height", "quad_0/height"),
                 ],
             ),
         ]
@@ -133,6 +136,7 @@ def generate_launch_description():
             DeclareLaunchArgument("use_gpu", default_value="false"),
             DeclareLaunchArgument("use_pcd_map", default_value="false"),
             DeclareLaunchArgument("pcd_map_file", default_value=""),
+            DeclareLaunchArgument("global_map", default_value="map_generator/global_cloud"),
             DeclareLaunchArgument("map_size_x", default_value="40.0"),
             DeclareLaunchArgument("map_size_y", default_value="40.0"),
             DeclareLaunchArgument("map_size_z", default_value="5.0"),

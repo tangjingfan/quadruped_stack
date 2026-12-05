@@ -1,12 +1,11 @@
-scan_planner_node:
+# /**/: in any namespace
+/**/scan_planner_node:
   ros__parameters:
     use_sim_time: false
 
-    fsm.navi_mode: 1
     fsm.thresh_replan: 1.0
     fsm.thresh_no_replan: 0.1
     fsm.planning_horizon: 7.5
-    fsm.reference_path_horizon: 3.0  # along the path, only for navi_mode 3
     fsm.emergency_time: 1.0
     fsm.fail_safe: true
     fsm.max_replan_fail_count: 1000

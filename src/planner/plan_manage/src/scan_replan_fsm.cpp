@@ -20,13 +20,11 @@ namespace scan_planner
   void SCANReplanFSM::init(rclcpp::Node *node)
   {
     node_ = node;
-    current_wp_ = 0;
     exec_state_ = FSM_EXEC_STATE::INIT;
     trigger_ = false;
     have_target_ = false;
     have_odom_ = false;
     have_new_target_ = false;
-    rviz_height_ready_ = false;
     go2_execution_frozen_ = false;
     flag_escape_emergency_ = true;
     need_hover_stop_ = false;
@@ -34,11 +32,9 @@ namespace scan_planner
     last_freeze_update_time_ = node_->now();
 
     /*  fsm param  */
-    navi_mode_ = load_parameter<int>(node_, "fsm.navi_mode", -1);
     replan_thresh_ = load_parameter<double>(node_, "fsm.thresh_replan", -1.0);
     no_replan_thresh_ = load_parameter<double>(node_, "fsm.thresh_no_replan", -1.0);
     planning_horizon_ = load_parameter<double>(node_, "fsm.planning_horizon", -1.0);
-    reference_path_horizon_ = load_parameter<double>(node_, "fsm.reference_path_horizon", 3.0);
     emergency_time_ = load_parameter<double>(node_, "fsm.emergency_time", 1.0);
     enable_fail_safe_ = load_parameter<bool>(node_, "fsm.fail_safe", true);
     max_replan_fail_count_ = load_parameter<int>(node_, "fsm.max_replan_fail_count", 1000);
@@ -46,22 +42,7 @@ namespace scan_planner
     self_inflation_z_down_ = load_parameter<double>(node_, "grid_map.obstacles_inflation_z_down", 0.0);
     self_double_cylinder_radius_ = load_parameter<double>(node_, "grid_map.double_cylinder_radius", 0.0);
     self_double_cylinder_offset_ = load_parameter<double>(node_, "grid_map.double_cylinder_offset", 0.0);
-    body_height_ = load_parameter<double>(node_, "grid_map.body_height", 0.4);
     self_inflation_frame_id_ = load_parameter<std::string>(node_, "grid_map.frame_id", "map");
-
-    if (navi_mode_ == NAVI_MODE::PRESET_TARGET)
-    {
-      const auto flat_waypoints = load_parameter<std::vector<double>>(node_, "fsm.waypoints", {});
-      if (flat_waypoints.empty() || flat_waypoints.size() % 3 != 0)
-        throw std::runtime_error("navi_mode=2 requires non-empty fsm.waypoints with x,y,z triples");
-      waypoint_num_ = static_cast<int>(flat_waypoints.size() / 3);
-      preset_waypoints_.resize(waypoint_num_);
-      for (int i = 0; i < waypoint_num_; i++)
-      {
-        preset_waypoints_[i] = Eigen::Vector3d(flat_waypoints[3 * i], flat_waypoints[3 * i + 1],
-                                               flat_waypoints[3 * i + 2]);
-      }
-    }
 
     /* initialize main modules */
     visualization_.reset(new PlanningVisualization(node_));
@@ -85,238 +66,53 @@ namespace scan_planner
     self_inflation_pub_ = node_->create_publisher<visualization_msgs::msg::Marker>(
         "self_inflation", rclcpp::QoS(1).reliable().transient_local());
 
-    if (navi_mode_ == NAVI_MODE::MANUAL_TARGET)
-    {
-      way_point_sub_ = node_->create_subscription<geometry_msgs::msg::PointStamped>(
-          "way_point", 5,
-          std::bind(&SCANReplanFSM::wayPointCallback, this, std::placeholders::_1));
-      goal_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
-          "move_base_simple/goal", 1,
-          std::bind(&SCANReplanFSM::rvizGoalCallback, this, std::placeholders::_1));
-    }
-    else if (navi_mode_ == NAVI_MODE::REFERENCE_PATH)
-      path_sub_ = node_->create_subscription<nav_msgs::msg::Path>(
-          "initial_path", 1, std::bind(&SCANReplanFSM::pathCallback, this, std::placeholders::_1));
-    else if (navi_mode_ == NAVI_MODE::PRESET_TARGET)
-      RCLCPP_INFO(node_->get_logger(), "Preset waypoint mode will start after the first odometry message");
-    else
-      throw std::runtime_error("fsm.navi_mode must be 1, 2, or 3");
-  }
-
-  void SCANReplanFSM::planGlobalTrajbyGivenWps()
-  {
-    std::vector<Eigen::Vector3d> wps = preset_waypoints_;
-
-    for (size_t i = 0; i < wps.size(); i++)
-    {
-      visualization_->displayGoalPoint(wps[i], Eigen::Vector4d(0, 0.5, 0.5, 1), 0.3, i);
-    }
-
-    active_waypoints_ = wps;
-    current_wp_ = 0;
-    trigger_ = true;
-    init_pt_ = odom_pos_;
-
-    if (planNextWaypoint())
-    {
-      changeFSMExecState(GEN_NEW_TRAJ, "TRIG");
-    }
-    else
-    {
-      RCLCPP_ERROR(node_->get_logger(), "Unable to generate global trajectory to first preset waypoint");
-    }
-  }
-
-  void SCANReplanFSM::rvizGoalCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg)
-  {
-    if (!msg)
-      return;
-
-    if (!rviz_height_ready_)
-    {
-      RCLCPP_WARN(node_->get_logger(), "Ignore RViz goal before receiving initial body pose");
-      return;
-    }
-
-    auto path = std::make_shared<nav_msgs::msg::Path>();
-    path->header = msg->header;
-    path->poses.push_back(*msg);
-    waypointCallback(path);
+    way_point_sub_ = node_->create_subscription<geometry_msgs::msg::PointStamped>(
+        "way_point", 5, std::bind(&SCANReplanFSM::wayPointCallback, this, std::placeholders::_1));
   }
 
   void SCANReplanFSM::wayPointCallback(const geometry_msgs::msg::PointStamped::ConstSharedPtr &msg)
   {
-    // Waypoints may be sent repeatedly, only react to new ones. Like in the ground stack,
-    // their height is ignored: the goal is at the current height of the body.
-    const Eigen::Vector2d waypoint(msg->point.x, msg->point.y);
-    if (!have_odom_ || !waypoint.allFinite() || (waypoint - last_waypoint_).norm() < 0.05)
+    // The height is that of state_estimation when the robot is there, which matters on stairs
+    const Eigen::Vector3d waypoint(msg->point.x, msg->point.y, msg->point.z);
+    if (!have_odom_ || !waypoint.allFinite())
+      return;
+
+    // Waypoints may be sent repeatedly, only react to new ones, or if the robot has given up before
+    const bool same = (waypoint - last_waypoint_).norm() < 0.05;
+    if (same && (have_target_ || (end_pt_ - odom_pos_).head<2>().norm() < 0.3))
       return;
     last_waypoint_ = waypoint;
-    rviz_goal_height_ = odom_pos_(2);
 
-    auto goal = std::make_shared<geometry_msgs::msg::PoseStamped>();
-    goal->header = msg->header;
-    goal->pose.position.x = waypoint.x();
-    goal->pose.position.y = waypoint.y();
-    rvizGoalCallback(goal);
-  }
-
-  void SCANReplanFSM::waypointCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg)
-  {
-    if (!msg || msg->poses.empty())
-    {
-      RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 1000,
-                           "Empty waypoint message; ignoring");
-      return;
-    }
-
-    if (msg->poses[0].pose.position.z < -0.1)
-      return;
-
-    cout << "Triggered!" << endl;
     trigger_ = true;
     init_pt_ = odom_pos_;
-
-    bool success = false;
-    end_pt_ << msg->poses[0].pose.position.x, msg->poses[0].pose.position.y, rviz_goal_height_;
-    success = planner_manager_->planGlobalTraj(odom_pos_, odom_vel_, Eigen::Vector3d::Zero(), end_pt_, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
-
+    end_pt_ = waypoint;
+    bool success = planner_manager_->planGlobalTraj(
+        odom_pos_, odom_vel_, Eigen::Vector3d::Zero(), end_pt_, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero());
     if (success)
       success = adjustGlobalTargetIfOccupied();
 
     visualization_->displayGoalPoint(end_pt_, Eigen::Vector4d(0, 0.5, 0.5, 1), 0.3, 0);
 
-    if (success)
-    {
-
-      /*** display ***/
-      constexpr double step_size_t = 0.1;
-      int i_end = floor(planner_manager_->global_data_.global_duration_ / step_size_t);
-      vector<Eigen::Vector3d> gloabl_traj(i_end);
-      for (int i = 0; i < i_end; i++)
-      {
-        gloabl_traj[i] = planner_manager_->global_data_.global_traj_.evaluate(i * step_size_t);
-      }
-
-      end_vel_.setZero();
-      have_target_ = true;
-      have_new_target_ = true;
-
-      /*** FSM ***/
-      if (exec_state_ == WAIT_TARGET)
-        changeFSMExecState(GEN_NEW_TRAJ, "TRIG");
-      else if (exec_state_ == EXEC_TRAJ)
-        changeFSMExecState(REPLAN_TRAJ, "TRIG");
-
-      // visualization_->displayGoalPoint(end_pt_, Eigen::Vector4d(1, 0, 0, 1), 0.3, 0);
-      visualization_->displayGlobalPathList(gloabl_traj, 0.1, 0);
-    }
-    else
+    if (!success)
     {
       RCLCPP_ERROR(node_->get_logger(), "Unable to generate global trajectory");
+      return;
     }
-  }
-
-  bool SCANReplanFSM::planGlobalTrajByWaypoints(const std::vector<Eigen::Vector3d> &waypoints)
-  {
-    if (waypoints.empty())
-    {
-      RCLCPP_WARN(node_->get_logger(), "No waypoint supplied for global trajectory");
-      return false;
-    }
-
-    end_pt_ = waypoints.back();
-
-    for (size_t i = 0; i < waypoints.size(); i++)
-    {
-      visualization_->displayGoalPoint(waypoints[i], Eigen::Vector4d(0, 0.5, 0.5, 1), 0.3, i);
-    }
-
-    bool success = planner_manager_->planGlobalTrajWaypoints(
-        odom_pos_,
-        odom_vel_,
-        Eigen::Vector3d::Zero(),
-        waypoints,
-        Eigen::Vector3d::Zero(),
-        Eigen::Vector3d::Zero());
-
-    if (!success)
-    {
-      RCLCPP_ERROR(node_->get_logger(), "Unable to generate global trajectory from waypoints");
-      return false;
-    }
-
-    if (!adjustGlobalTargetIfOccupied())
-      return false;
 
     constexpr double step_size_t = 0.1;
-    int i_end = floor(planner_manager_->global_data_.global_duration_ / step_size_t);
-    std::vector<Eigen::Vector3d> gloabl_traj(i_end);
+    const int i_end = floor(planner_manager_->global_data_.global_duration_ / step_size_t);
+    std::vector<Eigen::Vector3d> global_traj(i_end);
     for (int i = 0; i < i_end; i++)
-    {
-      gloabl_traj[i] = planner_manager_->global_data_.global_traj_.evaluate(i * step_size_t);
-    }
+      global_traj[i] = planner_manager_->global_data_.global_traj_.evaluate(i * step_size_t);
+    visualization_->displayGlobalPathList(global_traj, 0.1, 0);
 
     end_vel_.setZero();
     have_target_ = true;
     have_new_target_ = true;
-    visualization_->displayGlobalPathList(gloabl_traj, 0.1, 0);
-    visualization_->displayGoalPoint(end_pt_, Eigen::Vector4d(0, 0.5, 0.5, 1), 0.3, static_cast<int>(waypoints.size()) - 1);
-
-    return true;
-  }
-
-  bool SCANReplanFSM::planNextWaypoint()
-  {
-    if (current_wp_ < 0 || current_wp_ >= (int)active_waypoints_.size())
-    {
-      RCLCPP_WARN(node_->get_logger(), "[navi_mode=%d] No active waypoint to plan", navi_mode_);
-      return false;
-    }
-
-    end_pt_ = active_waypoints_[current_wp_];
-    setStartStateFromOdomOrCurrentTraj();
-
-    bool success = planner_manager_->planGlobalTraj(
-        start_pt_,
-        start_vel_,
-        start_acc_,
-        end_pt_,
-        Eigen::Vector3d::Zero(),
-        Eigen::Vector3d::Zero());
-
-    if (!success)
-    {
-      RCLCPP_ERROR(node_->get_logger(), "[navi_mode=%d] Unable to generate trajectory to waypoint %d",
-                   navi_mode_, current_wp_ + 1);
-      return false;
-    }
-
-    if (!adjustGlobalTargetIfOccupied())
-      return false;
-
-    constexpr double step_size_t = 0.1;
-    int i_end = floor(planner_manager_->global_data_.global_duration_ / step_size_t);
-    std::vector<Eigen::Vector3d> gloabl_traj(i_end);
-    for (int i = 0; i < i_end; i++)
-    {
-      gloabl_traj[i] = planner_manager_->global_data_.global_traj_.evaluate(i * step_size_t);
-    }
-
-    end_vel_.setZero();
-    have_target_ = true;
-    have_new_target_ = true;
-    visualization_->displayGlobalPathList(gloabl_traj, 0.1, 0);
-    visualization_->displayGoalPoint(end_pt_, Eigen::Vector4d(0, 0.5, 0.5, 1), 0.3, current_wp_);
-    RCLCPP_INFO(node_->get_logger(), "[navi_mode=%d] Planning to waypoint %d/%zu: [%.2f, %.2f, %.2f]",
-                navi_mode_, current_wp_ + 1, active_waypoints_.size(), end_pt_(0), end_pt_(1), end_pt_(2));
-
-    return true;
-  }
-
-  bool SCANReplanFSM::isWaypointSequenceMode() const
-  {
-    return navi_mode_ == NAVI_MODE::PRESET_TARGET;
+    if (exec_state_ == WAIT_TARGET)
+      changeFSMExecState(GEN_NEW_TRAJ, "TRIG");
+    else if (exec_state_ == EXEC_TRAJ)
+      changeFSMExecState(REPLAN_TRAJ, "TRIG");
   }
 
   bool SCANReplanFSM::adjustGlobalTargetIfOccupied()
@@ -360,62 +156,11 @@ namespace scan_planner
     return false;
   }
 
-  void SCANReplanFSM::pathCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg)
-  {
-    if (!msg || msg->poses.empty())
-    {
-      RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 1000,
-                           "Received empty initial_path; ignoring");
-      return;
-    }
-
-    trigger_ = true;
-
-    std::vector<Eigen::Vector3d> waypoints;
-    waypoints.reserve(msg->poses.size());
-
-    for (const auto& pose_stamped : msg->poses)
-    {
-      Eigen::Vector3d wp;
-      wp(0) = pose_stamped.pose.position.x;
-      wp(1) = pose_stamped.pose.position.y;
-      wp(2) = pose_stamped.pose.position.z + body_height_; // Adjust for body height
-      waypoints.push_back(wp);
-    }
-    bool success = planGlobalTrajByWaypoints(waypoints);
-
-    if (success)
-    {
-      /*** FSM ***/
-      if (exec_state_ == WAIT_TARGET)
-      {
-        changeFSMExecState(GEN_NEW_TRAJ, "TRIG");
-      }
-      else if (exec_state_ == EXEC_TRAJ)
-      {
-        changeFSMExecState(REPLAN_TRAJ, "TRIG");
-      }
-
-      RCLCPP_INFO(node_->get_logger(), "Reference path accepted");
-    }
-    else
-    {
-      RCLCPP_ERROR(node_->get_logger(), "Unable to generate global trajectory from reference path");
-    }
-  }
-
   void SCANReplanFSM::odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg)
   {
     odom_pos_(0) = msg->pose.pose.position.x;
     odom_pos_(1) = msg->pose.pose.position.y;
     odom_pos_(2) = msg->pose.pose.position.z;
-
-    if (navi_mode_ == NAVI_MODE::MANUAL_TARGET && !rviz_height_ready_)
-    {
-      rviz_goal_height_ = odom_pos_(2);
-      rviz_height_ready_ = true;
-      RCLCPP_INFO(node_->get_logger(), "Set RViz goal height from initial body_pose z: %.3f", rviz_goal_height_);
-    }
 
     odom_vel_(0) = msg->twist.twist.linear.x;
     odom_vel_(1) = msg->twist.twist.linear.y;
@@ -431,20 +176,8 @@ namespace scan_planner
     // the twist of an odometry message is in the body frame, the planner works in the map frame
     odom_vel_ = odom_orient_.normalized() * odom_vel_;
 
-    // a 2D target has no height of its own, it stays at the height of the body
-    if (navi_mode_ == NAVI_MODE::MANUAL_TARGET)
-    {
-      rviz_goal_height_ = odom_pos_(2);
-      end_pt_(2) = odom_pos_(2);
-    }
-
     have_odom_ = true;
     publishSelfInflationMarker();
-    if (navi_mode_ == NAVI_MODE::PRESET_TARGET && !preset_started_)
-    {
-      preset_started_ = true;
-      planGlobalTrajbyGivenWps();
-    }
   }
 
   void SCANReplanFSM::go2ExecutionFrozenCallback(const std_msgs::msg::Bool::ConstSharedPtr &msg)
@@ -651,43 +384,9 @@ namespace scan_planner
 
       Eigen::Vector3d pos = info->position_traj_.evaluateDeBoorT(t_cur);
 
-      if (isWaypointSequenceMode() &&
-          current_wp_ + 1 < (int)active_waypoints_.size() &&
-          (end_pt_ - odom_pos_).norm() < 0.5)
-      {
-        current_wp_++;
-        if (planNextWaypoint())
-        {
-          changeFSMExecState(GEN_NEW_TRAJ, "FSM");
-          return;
-        }
-        replan_fail_count_++;
-        changeFSMExecState(GEN_NEW_TRAJ, "FSM");
-        return;
-      }
-
       /* && (end_pt_ - pos).norm() < 0.5 */
       if (t_cur > info->duration_ - 1e-2)
       {
-        if (isWaypointSequenceMode() && current_wp_ + 1 < (int)active_waypoints_.size())
-        {
-          current_wp_++;
-          if (planNextWaypoint())
-          {
-            changeFSMExecState(GEN_NEW_TRAJ, "FSM");
-            return;
-          }
-          replan_fail_count_++;
-          changeFSMExecState(GEN_NEW_TRAJ, "FSM");
-          return;
-        }
-
-        if (isWaypointSequenceMode())
-        {
-          active_waypoints_.clear();
-          current_wp_ = 0;
-        }
-
         have_target_ = false;
 
         changeFSMExecState(WAIT_TARGET, "FSM");
@@ -777,9 +476,7 @@ namespace scan_planner
       start_acc_.setZero();
     }
 
-    // a reference path must be followed, only a single target can be approached directly
-    if (navi_mode_ != NAVI_MODE::REFERENCE_PATH &&
-        !planner_manager_->planGlobalTraj(
+    if (!planner_manager_->planGlobalTraj(
             start_pt_,
             start_vel_,
             start_acc_,
@@ -788,7 +485,7 @@ namespace scan_planner
             Eigen::Vector3d::Zero()))
     {
       RCLCPP_ERROR(node_->get_logger(),
-                   "[navi_mode=%d] Unable to refresh global trajectory from odom to current target", navi_mode_);
+                   "Unable to refresh global trajectory from odom to current target");
       return false;
     }
 
@@ -965,25 +662,14 @@ namespace scan_planner
 
   void SCANReplanFSM::getLocalTarget()
   {
-    const auto globalPosition = [this](double time) {
-      Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(time);
-      if (navi_mode_ == NAVI_MODE::MANUAL_TARGET)
-        pt(2) = end_pt_(2); // the body may have changed its height since the trajectory was made
-      return pt;
-    };
-
     double t;
 
     double t_step = planning_horizon_ / 20 / planner_manager_->pp_.max_vel_;
     double dist_min = 9999, dist_min_t = 0.0;
     double target_t = planner_manager_->global_data_.global_duration_;
-    // A reference path can fold back, for example on stairs: also limit the length along the path
-    // after its closest point, otherwise the target ends up behind a wall or on another floor.
-    double length = 0.0;
-    Eigen::Vector3d last_pos = globalPosition(planner_manager_->global_data_.last_progress_time_);
     for (t = planner_manager_->global_data_.last_progress_time_; t < planner_manager_->global_data_.global_duration_; t += t_step)
     {
-      Eigen::Vector3d pos_t = globalPosition(t);
+      Eigen::Vector3d pos_t = planner_manager_->global_data_.getPosition(t);
       double dist = (pos_t - start_pt_).norm();
 
       if (t < planner_manager_->global_data_.last_progress_time_ + 1e-5 && dist > planning_horizon_)
@@ -996,16 +682,12 @@ namespace scan_planner
         planner_manager_->global_data_.last_progress_time_ = t;
         break;
       }
-      length += (pos_t - last_pos).norm();
-      last_pos = pos_t;
       if (dist < dist_min)
       {
         dist_min = dist;
         dist_min_t = t;
-        length = 0.0;
       }
-      if (dist >= planning_horizon_ ||
-          (navi_mode_ == NAVI_MODE::REFERENCE_PATH && length >= reference_path_horizon_))
+      if (dist >= planning_horizon_)
       {
         local_target_pt_ = pos_t;
         target_t = t;
@@ -1033,7 +715,7 @@ namespace scan_planner
         double t_forward = target_t + dt;
         if (t_forward <= planner_manager_->global_data_.global_duration_)
         {
-          Eigen::Vector3d pt = globalPosition(t_forward);
+          Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(t_forward);
           if (targetOccupancy(pt) == 0)
           {
             local_target_pt_ = pt;
@@ -1046,7 +728,7 @@ namespace scan_planner
         double t_backward = target_t - dt;
         if (t_backward >= std::max(0.0, dist_min_t))
         {
-          Eigen::Vector3d pt = globalPosition(t_backward);
+          Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(t_backward);
           if (targetOccupancy(pt) == 0)
           {
             local_target_pt_ = pt;

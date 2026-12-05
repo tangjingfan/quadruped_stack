@@ -42,7 +42,7 @@ colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release -DUSE_GPU
 ```bash
 source install/setup.bash
 ros2 launch scan_planner run.launch.py \
-  is_real_world:=false navi_mode:=1 sensor_type:=lidar \
+  is_real_world:=false sensor_type:=lidar \
   controller_mode:=closed_loop use_gpu:=false
 ```
 
@@ -50,7 +50,7 @@ ros2 launch scan_planner run.launch.py \
 ```bash
 source install/setup.bash
 ros2 launch scan_planner run.launch.py \
-  is_real_world:=false navi_mode:=1 sensor_type:=lidar \
+  is_real_world:=false sensor_type:=lidar \
   controller_mode:=closed_loop use_gpu:=false \
   use_pcd_map:=true pcd_map_file:=/home/xiaoqi_wen/Desktop/scan/SCAN-Planner/map.pcd
 ```
@@ -68,12 +68,9 @@ RViz2 配置已适配 ROS 2 Humble：Go2 的 RobotModel 使用现有的 `meshes/
 
 
 
-导航模式说明：
-- `navi_mode:=1`：使用 RViz2 的 2D 目标点工具选择导航目标
-- `navi_mode:=2`：按照 ROS 2 参数文件中预设的 `fsm.waypoints` 路径点序列导航
-- `navi_mode:=3`：订阅 `initial_path` 话题获取全局路径，并在局部范围内进行避障
+导航目标：规划器只跟随一个路径点，话题为 `way_point`（`geometry_msgs/PointStamped`，`map` 坐标系）。其高度是机器人到达时 `state_estimation` 的高度，上下楼梯时需要正确给出。长路径由上层逐个发送路径点。
 
-控制器模式分为 `open_loop`（开环）和 `closed_loop`（闭环）两种。本次移植保留的核心启动参数包括：`is_real_world`、`navi_mode`、`sensor_type`、`controller_mode`、`use_gpu`、`use_pcd_map` 和 `pcd_map_file`。
+控制器模式分为 `open_loop`（开环）和 `closed_loop`（闭环）两种。本次移植保留的核心启动参数包括：`is_real_world`、`sensor_type`、`controller_mode`、`use_gpu`、`use_pcd_map` 和 `pcd_map_file`。
 
 当 `use_pcd_map:=true` 时，必须提供已有的 PCD 点云地图文件：
 
@@ -91,22 +88,9 @@ ros2 launch scan_planner run.launch.py \
 - `src/planner/plan_manage/config/controllers.yaml`
 - `src/planner/plan_manage/config/simulator.yaml`
 
-ROS 2 参数名称使用点号分隔，例如 `grid_map.resolution`。预设路径点是由 xyz 三元组组成的浮点数组：
-
-```yaml
-scan_planner_node:
-  ros__parameters:
-    fsm.navi_mode: 2
-    fsm.waypoints: [0.0, 0.0, 0.3, 5.0, 1.0, 0.3]
-```
+ROS 2 参数名称使用点号分隔，例如 `grid_map.resolution`。
 
 自定义消息类型为 `scan_planner_msgs/msg/Bspline` 和 `scan_planner_msgs/msg/DataDisp`。规划器相关话题均为相对话题，支持重映射，核心输出话题包括 `planning/bspline`、`planning/data_display` 和 `planning/go2_execution_frozen`。
-
-关键点记录器现在是原生的 `rclpy` 可执行程序：
-
-```bash
-ros2 run scan_planner keypoint_recorder.py --output keypoints.yaml
-```
 
 ## Gazebo Fortress / Go2 仿真
 
