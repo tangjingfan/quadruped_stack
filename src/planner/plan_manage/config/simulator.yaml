@@ -38,12 +38,12 @@
     vertical_fov: 90.0
     min_raylength: 1.0
     downsample_res: 0.1
-    lidar_pitch: 45.0
+    lidar_pitch: 0.0
     is_360lidar: 1
-    use_minicf_pattern: 1
+    use_minicf_pattern: 0
     use_avia_pattern: 0
     use_vlp32_pattern: 0
-    use_os64_pattern: 0
+    use_os64_pattern: 1
     use_os128_pattern: 0
     cam_width: 640
     cam_height: 480
